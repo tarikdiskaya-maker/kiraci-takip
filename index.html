@@ -48,6 +48,9 @@
   .kv span:first-child { color:var(--gray); }
   .big { font-size:20px; font-weight:700; }
   .err { color:var(--red); font-size:14px; min-height:18px; }
+  .swipe { position:relative; overflow:hidden; border-radius:12px; margin-bottom:12px; }
+  .swipe .swipe-card { margin:0; position:relative; z-index:1; transition:transform .2s ease; background:var(--card); }
+  .swipe-act { position:absolute; left:0; top:0; bottom:0; width:90px; background:var(--red); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; border:0; font-size:16px; }
 </style>
 </head>
 <body>
@@ -234,11 +237,14 @@ function listView() {
     const months = dueMonths(t);
     const last = months[months.length - 1];
     const st = last ? badge(statusFor(t, last.y, last.m)) : '';
-    html += `<a class="card tenant" href="#/t/${t.id}">
-      <div class="row" style="padding:0;border:0"><strong>${esc(t.name)}</strong>${st}</div>
-      <div class="muted">${money(currentRent(t))} · her ayın ${t.dueDay}. günü</div>
-      ${pendingIncrease(t) ? '<div class="muted" style="color:#ea580c;margin-top:4px">▲ Zam zamanı geldi</div>' : ''}
-    </a>`;
+    html += `<div class="swipe">
+      <button class="swipe-act" onclick="deleteTenant('${t.id}')">Sil</button>
+      <a class="card tenant swipe-card" data-open="0" href="#/t/${t.id}">
+        <div class="row" style="padding:0;border:0"><strong>${esc(t.name)}</strong>${st}</div>
+        <div class="muted">${money(currentRent(t))} · her ayın ${t.dueDay}. günü</div>
+        ${pendingIncrease(t) ? '<div class="muted" style="color:#ea580c;margin-top:4px">▲ Zam zamanı geldi</div>' : ''}
+      </a>
+    </div>`;
   }
   return html;
 }
@@ -463,6 +469,49 @@ function importData(input) {
   };
   reader.readAsText(file);
 }
+
+/* ---------- Sağa kaydırarak silme ---------- */
+const SWIPE_W = 90;
+let swipe = null, suppressClick = false;
+function setSwipe(card, open) {
+  card.style.transform = open ? `translateX(${SWIPE_W}px)` : 'translateX(0)';
+  card.dataset.open = open ? '1' : '0';
+}
+document.addEventListener('touchstart', e => {
+  const card = e.target.closest('.swipe-card');
+  if (!card) return;
+  swipe = { card, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, moved: false, base: card.dataset.open === '1' ? SWIPE_W : 0 };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!swipe) return;
+  const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+  if (!swipe.moved) {
+    if (Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }   // dikey kaydırma: liste kaydırması
+    if (Math.abs(dx) > 8) swipe.moved = true;
+  }
+  if (swipe.moved) {
+    swipe.dx = dx;
+    const x = Math.max(0, Math.min(SWIPE_W, swipe.base + dx));
+    swipe.card.style.transition = 'none';
+    swipe.card.style.transform = `translateX(${x}px)`;
+    e.preventDefault();
+  }
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (!swipe) return;
+  if (swipe.moved) {
+    suppressClick = true;
+    const x = swipe.base + swipe.dx;
+    swipe.card.style.transition = '';
+    setSwipe(swipe.card, x > SWIPE_W / 2);
+  }
+  swipe = null;
+});
+document.addEventListener('click', e => {
+  if (suppressClick) { e.preventDefault(); e.stopPropagation(); suppressClick = false; return; }
+  const open = e.target.closest('.swipe-card[data-open="1"]');
+  if (open) { e.preventDefault(); e.stopPropagation(); setSwipe(open, false); }
+}, true);
 
 /* ---------- Başlat ---------- */
 window.addEventListener('hashchange', render);
