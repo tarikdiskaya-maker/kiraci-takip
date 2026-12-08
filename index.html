@@ -6,16 +6,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Kiracı Takip">
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#ea580c">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Kiracı Takip</title>
 <style>
-  :root { --blue:#2563eb; --green:#16a34a; --orange:#ea580c; --red:#dc2626; --gray:#6b7280; --bg:#f3f4f6; --card:#fff; }
+  :root { --accent:#ea580c; --green:#16a34a; --orange:#ea580c; --red:#dc2626; --gray:#6b7280; --bg:#f3f4f6; --card:#fff; }
   * { box-sizing: border-box; }
   html, body { margin:0; font-family: -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif; background:var(--bg); color:#111827; }
   body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); min-height:100vh; }
-  header { position: sticky; top:0; z-index:5; background:var(--blue); color:#fff; padding:14px 16px; display:flex; align-items:center; gap:10px; }
+  header { position: sticky; top:0; z-index:5; background:var(--accent); color:#fff; padding:14px 16px; display:flex; align-items:center; gap:10px; }
   header h1 { font-size:18px; margin:0; flex:1; }
   header a, header button { color:#fff; text-decoration:none; background:rgba(255,255,255,.18); border:0; border-radius:8px; padding:7px 11px; font-size:14px; }
   main { padding:12px; max-width:640px; margin:0 auto; }
@@ -32,7 +32,7 @@
   .b-upcoming { background:#e5e7eb; color:var(--gray); }
   .alert { border-left:4px solid var(--orange); background:#fff7ed; }
   .alert.red { border-left-color:var(--red); background:#fef2f2; }
-  .btn { display:inline-block; background:var(--blue); color:#fff; border:0; border-radius:10px; padding:11px 16px; font-size:16px; text-decoration:none; text-align:center; }
+  .btn { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 16px; font-size:16px; text-decoration:none; text-align:center; }
   .btn.secondary { background:#e5e7eb; color:#111827; }
   .btn.danger { background:var(--red); }
   .btn.small { padding:6px 10px; font-size:13px; }
@@ -75,15 +75,36 @@ const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new D
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 const fmtDate = d => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 const fmtMonth = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
-const money = n => Number(n || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
+const money = n => Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' TL';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// "12.500,50" ve "12500.5" ikisini de kabul eder
+// Para girişi: "90000" yazılınca "90.000" olur (ondalık için virgül, en fazla 2 hane)
+function groupInput(raw) {
+  const s = String(raw ?? '').replace(/[^0-9,]/g, '');
+  const comma = s.indexOf(',');
+  let intPart = comma >= 0 ? s.slice(0, comma) : s;
+  const dec = comma >= 0 ? s.slice(comma + 1).replace(/,/g, '').slice(0, 2) : null;
+  intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return dec !== null ? (intPart || '0') + ',' + dec : intPart;
+}
+function fmtMoney(el) { el.value = groupInput(el.value); }
+// Sayıyı girişe yazılabilir biçime çevirir (90000 -> "90.000")
+function toInputValue(n) {
+  const s = String(Math.round(Number(n) * 100) / 100);
+  const [i, d] = s.split('.');
+  return groupInput(d !== undefined ? i + ',' + d : i);
+}
+// "90.000,50" -> 90000.5
 function parseMoney(text) {
-  let s = String(text ?? '').trim();
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const s = String(text ?? '').trim().replace(/\./g, '').replace(',', '.');
   const n = Number(s);
-  return isFinite(n) && s !== '' ? n : NaN;
+  return s !== '' && isFinite(n) ? n : NaN;
+}
+// Oran alanı: "30" veya "30,5"
+function parseRate(text) {
+  const s = String(text ?? '').trim().replace(',', '.');
+  const n = Number(s);
+  return s !== '' && isFinite(n) ? n : NaN;
 }
 function round2(n) { return Math.round(n * 100) / 100; }
 function increased(rent, rate) { return round2(rent * (1 + rate / 100)); }
@@ -237,7 +258,7 @@ function detailView(t) {
   if (pend) {
     html += `<div class="card alert">
       <h2>Kira zam zamanı: ${fmtDate(pend)}</h2>
-      <div class="big">${money(oldRent)} → <span id="newRent">${money(increased(oldRent, parseMoney(db.tufe) || 0))}</span></div>
+      <div class="big">${money(oldRent)} → <span id="newRent">${money(increased(oldRent, parseRate(db.tufe) || 0))}</span></div>
       <label>TÜFE oranı (%)</label>
       <input id="rate" inputmode="decimal" value="${esc(db.tufe)}" oninput="previewIncrease(${oldRent})">
       <div class="actions"><button class="btn" onclick="applyIncrease('${t.id}','${ymd(pend)}')">Zammı uygula</button></div>
@@ -275,7 +296,7 @@ function formView(t) {
     <label>Telefon</label><input id="f-phone" type="tel" value="${esc(v.phone)}">
     <label>Adres / daire</label><input id="f-address" value="${esc(v.address)}">
     <label>Kira başlangıcı</label><input id="f-start" type="date" value="${v.startDate}">
-    <label>Aylık kira (TL)</label><input id="f-rent" inputmode="decimal" value="${t ? esc(t.initialRent) : ''}">
+    <label>Aylık kira (TL)</label><input id="f-rent" inputmode="decimal" oninput="fmtMoney(this)" value="${t ? toInputValue(t.initialRent) : ''}">
     <label>Ödeme günü</label><select id="f-due">${opts}</select>
     <label>Notlar</label><textarea id="f-notes" rows="2">${esc(v.notes)}</textarea>
     <p class="muted">Yıllık zam kira başlangıç gününde gelir. Düzenlerken eski zam ve ödeme kayıtları korunur.</p>
@@ -307,12 +328,12 @@ function settingsView() {
 /* ---------- İşlemler ---------- */
 function saveSettings() { db.tufe = $('s-tufe').value.trim(); save(); alert('Kaydedildi'); }
 function previewIncrease(oldRent) {
-  const r = parseMoney($('rate').value) || 0;
+  const r = parseRate($('rate').value) || 0;
   $('newRent').textContent = money(increased(oldRent, r));
 }
 function applyIncrease(id, dateStr) {
   const t = db.tenants.find(x => x.id === id);
-  const rate = parseMoney($('rate').value);
+  const rate = parseRate($('rate').value);
   if (!t || !(rate > 0)) return alert('Geçerli bir TÜFE oranı girin.');
   const old = rentOn(t, parseYmd(dateStr));
   t.changes.push({ effectiveDate: dateStr, newRent: increased(old, rate), rate });
@@ -359,8 +380,8 @@ function openPayment(id, y, m) {
     <h2 style="margin:0 0 6px">${fmtMonth(y, m)}</h2>
     <div class="muted">Beklenen ${money(expected)} · Alınan ${money(paidFor(t, y, m))}</div>
     <label>Alınan tutar (TL)</label>
-    <input id="p-amount" inputmode="decimal" value="${expected}">
-    <div class="actions"><button class="btn small secondary" type="button" onclick="$('p-amount').value='${expected}'">Tam kira</button></div>
+    <input id="p-amount" inputmode="decimal" oninput="fmtMoney(this)" value="${toInputValue(expected)}">
+    <div class="actions"><button class="btn small secondary" type="button" onclick="$('p-amount').value='${toInputValue(expected)}'">Tam kira</button></div>
     <label>Ödeme tarihi</label>
     <input id="p-date" type="date" value="${ymd(today())}">
     ${list.length ? `<div style="margin-top:12px"><div class="muted">Kayıtlı ödemeler</div>${list.map(p =>
