@@ -23,34 +23,59 @@
   .card h2 { font-size:16px; margin:0 0 8px; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
   .row:last-child { border-bottom:0; }
+  .pcol { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
   .muted { color:var(--gray); font-size:13px; }
-  .tenant { display:block; text-decoration:none; color:inherit; }
   .badge { font-size:12px; font-weight:600; padding:3px 9px; border-radius:99px; white-space:nowrap; }
   .b-paid { background:#dcfce7; color:var(--green); }
   .b-partial { background:#ffedd5; color:var(--orange); }
   .b-unpaid { background:#fee2e2; color:var(--red); }
   .b-upcoming { background:#e5e7eb; color:var(--gray); }
   .alert { border-left:4px solid var(--orange); background:#fff7ed; }
-  .alert.red { border-left-color:var(--red); background:#fef2f2; }
   .btn { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 16px; font-size:16px; text-decoration:none; text-align:center; }
   .btn.secondary { background:#e5e7eb; color:#111827; }
   .btn.danger { background:var(--red); }
+  .btn.ok { background:var(--green); }
   .btn.small { padding:6px 10px; font-size:13px; }
   .btn:disabled { opacity:.4; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   label { display:block; font-size:13px; color:var(--gray); margin:12px 0 4px; }
+  .check { display:flex; gap:10px; align-items:center; color:#111827; font-size:16px; margin:0; }
+  .check input { width:22px; height:22px; }
   input, select, textarea { width:100%; font-size:16px; padding:10px; border:1px solid #d1d5db; border-radius:8px; background:#fff; font-family:inherit; }
   .pay { width:100%; background:none; border:0; padding:0; text-align:left; font:inherit; color:inherit; }
+  .depgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   dialog { border:0; border-radius:14px; padding:18px; width:min(92vw, 420px); box-shadow:0 10px 30px rgba(0,0,0,.25); }
   dialog::backdrop { background:rgba(0,0,0,.35); }
   .empty { text-align:center; color:var(--gray); padding:30px 10px; }
-  .kv { display:flex; justify-content:space-between; padding:6px 0; font-size:15px; }
+  .kv { display:flex; justify-content:space-between; padding:6px 0; font-size:15px; gap:10px; }
   .kv span:first-child { color:var(--gray); }
   .big { font-size:20px; font-weight:700; }
   .err { color:var(--red); font-size:14px; min-height:18px; }
+  .sumgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+  .sumbox { background:#fff7ed; border-radius:10px; padding:10px; font-size:13px; color:var(--gray); }
+  .sumbox b { display:block; font-size:17px; color:#111827; margin-top:2px; }
   .swipe { position:relative; overflow:hidden; border-radius:12px; margin-bottom:12px; }
   .swipe .swipe-card { margin:0; position:relative; z-index:1; transition:transform .2s ease; background:var(--card); }
   .swipe-act { position:absolute; left:0; top:0; bottom:0; width:90px; background:var(--red); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; border:0; font-size:16px; }
+  .cardrow { display:flex; align-items:center; gap:10px; }
+  .cardlink { flex:1; min-width:0; color:inherit; text-decoration:none; }
+  .callbtn { flex:0 0 auto; width:44px; height:44px; border-radius:12px; background:#dcfce7; color:var(--green); font-size:20px; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; }
+
+  /* Büyük ekran seçeneği */
+  body.largeui { font-size:19px; }
+  body.largeui .btn { font-size:19px; padding:14px 18px; }
+  body.largeui .muted { font-size:16px; }
+  body.largeui .kv { font-size:18px; }
+  body.largeui .big { font-size:24px; }
+  body.largeui header h1 { font-size:21px; }
+  body.largeui header a, body.largeui header button { font-size:16px; }
+  body.largeui input, body.largeui select, body.largeui textarea { font-size:19px; padding:12px; }
+  body.largeui .callbtn { width:56px; height:56px; font-size:26px; }
+  body.largeui .sumbox { font-size:15px; }
+  body.largeui .sumbox b { font-size:21px; }
+  body.largeui .row { padding:12px 0; }
+  body.largeui .badge { font-size:15px; }
+  body.largeui .check { font-size:19px; }
 </style>
 </head>
 <body>
@@ -86,14 +111,14 @@ function groupInput(raw) {
   const s = String(raw ?? '').replace(/[^0-9,]/g, '');
   const comma = s.indexOf(',');
   let intPart = comma >= 0 ? s.slice(0, comma) : s;
-  const dec = comma >= 0 ? s.slice(comma + 1).replace(/,/g, '').slice(0, 2) : null;
+  const dec = comma >= 0 ? s.slice(comma + 1).replace(/,/g, '').slice(0, 3) : null;
   intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return dec !== null ? (intPart || '0') + ',' + dec : intPart;
 }
 function fmtMoney(el) { el.value = groupInput(el.value); }
 // Sayıyı girişe yazılabilir biçime çevirir (90000 -> "90.000")
 function toInputValue(n) {
-  const s = String(Math.round(Number(n) * 100) / 100);
+  const s = String(Math.round(Number(n) * 1000) / 1000);
   const [i, d] = s.split('.');
   return groupInput(d !== undefined ? i + ',' + d : i);
 }
@@ -174,6 +199,15 @@ function badge(status) {
 }
 function currentRent(t) { return rentOn(t, today()); }
 
+/* ---------- Depozito ---------- */
+const DEP_UNITS = { TL: 'TL', USD: 'USD', EUR: 'EUR', GBP: 'GBP', ALTIN: 'gr altın', GUMUS: 'gr gümüş' };
+const DEP_OPTIONS = [['TL', 'Türk Lirası'], ['USD', 'Dolar'], ['EUR', 'Euro'], ['GBP', 'Sterlin'], ['ALTIN', 'Gram altın'], ['GUMUS', 'Gram gümüş'], ['DIGER', 'Diğer']];
+function depositText(d) {
+  if (!d) return '';
+  const unit = d.currency === 'DIGER' ? (d.custom || '') : (DEP_UNITS[d.currency] || '');
+  return `${Number(d.amount).toLocaleString('tr-TR', { maximumFractionDigits: 3 })} ${unit}`.trim();
+}
+
 /* ---------- Hatırlatmalar ---------- */
 function reminderLines() {
   const now = today(), lines = [];
@@ -200,6 +234,7 @@ function notifyOnOpen() {
 /* ---------- Görünüm ---------- */
 const $ = id => document.getElementById(id);
 function go(hash) { location.hash = hash; }
+function applyLargeUI() { document.body.classList.toggle('largeui', !!db.big); }
 function render() {
   const h = location.hash || '#/';
   const top = $('top'), app = $('app');
@@ -222,6 +257,36 @@ function render() {
     top.innerHTML = `<h1>Kiracılar</h1><a href="#/ayarlar">Ayarlar</a><a href="#/yeni">+ Yeni</a>`;
     app.innerHTML = listView();
   }
+  applyLargeUI();
+}
+function summaryCard() {
+  const now = today(), y = now.getFullYear(), m = now.getMonth() + 1;
+  let expected = 0, collected = 0;
+  const late = [];
+  for (const t of db.tenants) {
+    const due = dueDate(y, m, t.dueDay);
+    if (due >= parseYmd(t.startDate)) {
+      const exp = rentOn(t, due);
+      expected += exp;
+      collected += Math.min(paidFor(t, y, m), exp);
+    }
+    const n = dueMonths(t).filter(k => {
+      const st = statusFor(t, k.y, k.m);
+      return st === 'unpaid' || st === 'partial';
+    }).length;
+    if (n) late.push(n > 1 ? `${t.name} (${n} ay)` : t.name);
+  }
+  return `<div class="card">
+    <h2>${fmtMonth(y, m)} özeti</h2>
+    <div class="sumgrid">
+      <div class="sumbox">Beklenen<b>${money(expected)}</b></div>
+      <div class="sumbox">Alınan<b>${money(collected)}</b></div>
+    </div>
+    <div class="kv"><span>Kalan</span><span class="big">${money(expected - collected)}</span></div>
+    ${late.length
+      ? `<div class="muted" style="color:#dc2626;margin-top:6px">Geciken: ${late.map(esc).join(', ')}</div>`
+      : `<div class="muted" style="margin-top:6px">Geciken kiracı yok.</div>`}
+  </div>`;
 }
 function listView() {
   const lines = reminderLines();
@@ -232,31 +297,45 @@ function listView() {
   if (!db.tenants.length) {
     return html + `<div class="empty">Henüz kiracı yok.<br><br><a class="btn" href="#/yeni">İlk kiracıyı ekle</a></div>`;
   }
+  html += summaryCard();
   const sorted = [...db.tenants].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   for (const t of sorted) {
     const months = dueMonths(t);
     const last = months[months.length - 1];
     const st = last ? badge(statusFor(t, last.y, last.m)) : '';
+    const phone = (t.phone || '').replace(/[^0-9+]/g, '');
     html += `<div class="swipe">
       <button class="swipe-act" onclick="deleteTenant('${t.id}')">Sil</button>
-      <a class="card tenant swipe-card" data-open="0" href="#/t/${t.id}">
-        <div class="row" style="padding:0;border:0"><strong>${esc(t.name)}</strong>${st}</div>
-        <div class="muted">${money(currentRent(t))} · her ayın ${t.dueDay}. günü</div>
-        ${pendingIncrease(t) ? '<div class="muted" style="color:#ea580c;margin-top:4px">▲ Zam zamanı geldi</div>' : ''}
-      </a>
+      <div class="card swipe-card" data-open="0">
+        <div class="cardrow">
+          <a class="cardlink" href="#/t/${t.id}">
+            <div class="row" style="padding:0;border:0"><strong>${esc(t.name)}</strong>${st}</div>
+            <div class="muted">${money(currentRent(t))} · her ayın ${t.dueDay}. günü</div>
+            ${pendingIncrease(t) ? '<div class="muted" style="color:#ea580c;margin-top:4px">▲ Zam zamanı geldi</div>' : ''}
+          </a>
+          ${phone ? `<span class="callbtn" role="button" aria-label="${esc(t.name)} ara" onclick="callTenant(event,'${phone}')">📞</span>` : ''}
+        </div>
+      </div>
     </div>`;
   }
   return html;
 }
+function callTenant(e, phone) {
+  e.preventDefault();
+  e.stopPropagation();
+  location.href = 'tel:' + phone;
+}
 function detailView(t) {
   const pend = pendingIncrease(t), next = nextIncrease(t);
   const oldRent = pend ? rentOn(t, pend) : 0;
+  const phone = (t.phone || '').replace(/[^0-9+]/g, '');
   let html = `<div class="card">
     <div class="kv"><span>Güncel kira</span><span class="big">${money(currentRent(t))}</span></div>
     <div class="kv"><span>Ödeme günü</span><span>Her ayın ${t.dueDay}. günü</span></div>
     <div class="kv"><span>Kira başlangıcı</span><span>${fmtDate(parseYmd(t.startDate))}</span></div>
     <div class="kv"><span>Sonraki zam</span><span>${fmtDate(next)}</span></div>
-    ${t.phone ? `<div class="kv"><span>Telefon</span><a href="tel:${esc(t.phone.replace(/[^0-9+]/g, ''))}">${esc(t.phone)}</a></div>` : ''}
+    ${t.deposit ? `<div class="kv"><span>Depozito</span><span>${esc(depositText(t.deposit))}</span></div>` : ''}
+    ${phone ? `<div class="kv"><span>Telefon</span><a href="tel:${phone}">${esc(t.phone)}</a></div>` : ''}
     ${t.address ? `<div class="kv"><span>Adres</span><span>${esc(t.address)}</span></div>` : ''}
     ${t.notes ? `<p class="muted">${esc(t.notes)}</p>` : ''}
   </div>`;
@@ -277,9 +356,13 @@ function detailView(t) {
   if (!months.length) html += `<div class="muted">Henüz vadesi gelmiş ay yok.</div>`;
   for (const { y, m } of months) {
     const due = dueDate(y, m, t.dueDay);
-    html += `<div class="row"><button class="pay" onclick="openPayment('${t.id}',${y},${m})">
-      <strong>${fmtMonth(y, m)}</strong><div class="muted">Beklenen ${money(rentOn(t, due))} · Alınan ${money(paidFor(t, y, m))}</div>
-    </button>${badge(statusFor(t, y, m))}</div>`;
+    const st = statusFor(t, y, m);
+    html += `<div class="row">
+      <button class="pay" onclick="openPayment('${t.id}',${y},${m})">
+        <strong>${fmtMonth(y, m)}</strong><div class="muted">Beklenen ${money(rentOn(t, due))} · Alınan ${money(paidFor(t, y, m))}</div>
+      </button>
+      <div class="pcol">${badge(st)}${st !== 'paid' ? `<button class="btn small ok" onclick="quickPay('${t.id}',${y},${m})">Ödendi</button>` : ''}</div>
+    </div>`;
   }
   html += `</div>`;
 
@@ -295,8 +378,11 @@ function detailView(t) {
 }
 function formView(t) {
   const v = t || { name: '', phone: '', address: '', startDate: ymd(today()), initialRent: '', dueDay: 1, notes: '' };
+  const dep = (t && t.deposit) || null;
   const opts = Array.from({ length: 28 }, (_, i) => i + 1)
     .map(d => `<option value="${d}" ${d === Number(v.dueDay) ? 'selected' : ''}>${d}</option>`).join('');
+  const depOpts = DEP_OPTIONS.map(([code, label]) =>
+    `<option value="${code}" ${dep && dep.currency === code ? 'selected' : (!dep && code === 'TL' ? 'selected' : '')}>${label}</option>`).join('');
   return `<div class="card">
     <label>Ad soyad</label><input id="f-name" value="${esc(v.name)}">
     <label>Telefon</label><input id="f-phone" type="tel" value="${esc(v.phone)}">
@@ -304,6 +390,12 @@ function formView(t) {
     <label>Kira başlangıcı</label><input id="f-start" type="date" value="${v.startDate}">
     <label>Aylık kira (TL)</label><input id="f-rent" inputmode="decimal" oninput="fmtMoney(this)" value="${t ? toInputValue(t.initialRent) : ''}">
     <label>Ödeme günü</label><select id="f-due">${opts}</select>
+    <label>Depozito (isteğe bağlı)</label>
+    <div class="depgrid">
+      <input id="f-depAmt" inputmode="decimal" oninput="fmtMoney(this)" value="${dep ? toInputValue(dep.amount) : ''}" placeholder="Tutar">
+      <select id="f-depCur">${depOpts}</select>
+    </div>
+    <input id="f-depCustom" style="margin-top:8px" placeholder="Diğer seçtiyseniz birim (örn. adet)" value="${esc(dep && dep.custom || '')}">
     <label>Notlar</label><textarea id="f-notes" rows="2">${esc(v.notes)}</textarea>
     <p class="muted">Yıllık zam kira başlangıç gününde gelir. Düzenlerken eski zam ve ödeme kayıtları korunur.</p>
     <div class="err" id="f-err"></div>
@@ -317,6 +409,9 @@ function settingsView() {
     <input id="s-tufe" inputmode="decimal" value="${esc(db.tufe)}">
     <div class="actions"><button class="btn" onclick="saveSettings()">Kaydet</button></div>
     <p class="muted">Zam ekranında varsayılan olarak gelir, her kiracı için değiştirilebilir.</p>
+  </div>
+  <div class="card"><h2>Ekran</h2>
+    <label class="check"><input type="checkbox" ${db.big ? 'checked' : ''} onchange="setLargeUI(this.checked)"> Büyük yazı ve butonlar</label>
   </div>
   <div class="card"><h2>Bildirimler</h2>
     <p class="muted">Ödeme günü ve zam hatırlatmaları için bildirim izni verin. iPhone'da bu uygulama ana ekrandan açıldığında çalışır. Uygulama kapalıyken bildirim gelmez; açtığınızda bugünkü hatırlatmalar listede görünür.</p>
@@ -332,6 +427,7 @@ function settingsView() {
 }
 
 /* ---------- İşlemler ---------- */
+function setLargeUI(v) { db.big = v; save(); applyLargeUI(); }
 function saveSettings() { db.tufe = $('s-tufe').value.trim(); save(); alert('Kaydedildi'); }
 function previewIncrease(oldRent) {
   const r = parseRate($('rate').value) || 0;
@@ -352,26 +448,34 @@ function saveTenant(id) {
   const err = $('f-err');
   if (!name) return err.textContent = 'Ad soyad girin.';
   if (!(rent > 0)) return err.textContent = 'Geçerli bir aylık kira girin.';
+  const depAmount = parseMoney($('f-depAmt').value);
+  const deposit = depAmount > 0
+    ? { amount: depAmount, currency: $('f-depCur').value, custom: $('f-depCustom').value.trim() }
+    : null;
   const data = {
     name, phone: $('f-phone').value.trim(), address: $('f-address').value.trim(),
     startDate: $('f-start').value, initialRent: rent,
-    dueDay: Number($('f-due').value), notes: $('f-notes').value.trim(),
+    dueDay: Number($('f-due').value), notes: $('f-notes').value.trim(), deposit,
   };
   if (!data.startDate) return err.textContent = 'Kira başlangıcını seçin.';
   if (id) {
     const t = db.tenants.find(x => x.id === id);
     Object.assign(t, data);
-    go('#/t/' + id);
-  } else {
-    const nid = uid();
-    db.tenants.push({ id: nid, ...data, changes: [], payments: [] });
-    save();
-    go('#/t/' + nid);
-    render();
-    askPastPayments(db.tenants.find(x => x.id === nid));
+    save(); go('#/t/' + id); render();
     return;
   }
-  save(); render();
+  const nid = uid();
+  db.tenants.push({ id: nid, ...data, changes: [], payments: [] });
+  save();
+  go('#/t/' + nid);
+  render();
+  askPastPayments(db.tenants.find(x => x.id === nid));
+}
+function deleteTenant(id) {
+  const t = db.tenants.find(x => x.id === id);
+  if (!confirm(`${t.name} ve tüm kayıtları silinsin mi? Bu işlem geri alınamaz.`)) return;
+  db.tenants = db.tenants.filter(x => x.id !== id);
+  save(); go('#/');
 }
 
 // Yeni kiracıda geçmiş vadelerin ödenip ödenmediğini sorar
@@ -400,11 +504,17 @@ function markPastPaid(id) {
   $('dlg').close();
   render();
 }
-function deleteTenant(id) {
+
+// Kalan tutarı tek dokunuşla ödenmiş olarak kaydeder
+function quickPay(id, y, m) {
   const t = db.tenants.find(x => x.id === id);
-  if (!confirm(`${t.name} ve tüm kayıtları silinsin mi? Bu işlem geri alınamaz.`)) return;
-  db.tenants = db.tenants.filter(x => x.id !== id);
-  save(); go('#/');
+  const due = dueDate(y, m, t.dueDay);
+  const rest = round2(rentOn(t, due) - paidFor(t, y, m));
+  if (!(rest > 0)) return;
+  if (!confirm(`${fmtMonth(y, m)} için ${money(rest)} ödendi olarak kaydedilsin mi?`)) return;
+  t.payments.push({ year: y, month: m, amount: rest, paidDate: ymd(today()) });
+  save();
+  render();
 }
 
 function openPayment(id, y, m) {
@@ -516,6 +626,7 @@ document.addEventListener('click', e => {
 /* ---------- Başlat ---------- */
 window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { notifyOnOpen(); render(); } });
+applyLargeUI();
 render();
 notifyOnOpen();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
