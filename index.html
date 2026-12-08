@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kiracı Takip">
+<meta name="theme-color" content="#2563eb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Kiracı Takip</title>
+<style>
+  :root { --blue:#2563eb; --green:#16a34a; --orange:#ea580c; --red:#dc2626; --gray:#6b7280; --bg:#f3f4f6; --card:#fff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; font-family: -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif; background:var(--bg); color:#111827; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); min-height:100vh; }
+  header { position: sticky; top:0; z-index:5; background:var(--blue); color:#fff; padding:14px 16px; display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header a, header button { color:#fff; text-decoration:none; background:rgba(255,255,255,.18); border:0; border-radius:8px; padding:7px 11px; font-size:14px; }
+  main { padding:12px; max-width:640px; margin:0 auto; }
+  .card { background:var(--card); border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  .card h2 { font-size:16px; margin:0 0 8px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
+  .row:last-child { border-bottom:0; }
+  .muted { color:var(--gray); font-size:13px; }
+  .tenant { display:block; text-decoration:none; color:inherit; }
+  .badge { font-size:12px; font-weight:600; padding:3px 9px; border-radius:99px; white-space:nowrap; }
+  .b-paid { background:#dcfce7; color:var(--green); }
+  .b-partial { background:#ffedd5; color:var(--orange); }
+  .b-unpaid { background:#fee2e2; color:var(--red); }
+  .b-upcoming { background:#e5e7eb; color:var(--gray); }
+  .alert { border-left:4px solid var(--orange); background:#fff7ed; }
+  .alert.red { border-left-color:var(--red); background:#fef2f2; }
+  .btn { display:inline-block; background:var(--blue); color:#fff; border:0; border-radius:10px; padding:11px 16px; font-size:16px; text-decoration:none; text-align:center; }
+  .btn.secondary { background:#e5e7eb; color:#111827; }
+  .btn.danger { background:var(--red); }
+  .btn.small { padding:6px 10px; font-size:13px; }
+  .btn:disabled { opacity:.4; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  label { display:block; font-size:13px; color:var(--gray); margin:12px 0 4px; }
+  input, select, textarea { width:100%; font-size:16px; padding:10px; border:1px solid #d1d5db; border-radius:8px; background:#fff; font-family:inherit; }
+  .pay { width:100%; background:none; border:0; padding:0; text-align:left; font:inherit; color:inherit; }
+  dialog { border:0; border-radius:14px; padding:18px; width:min(92vw, 420px); box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  .empty { text-align:center; color:var(--gray); padding:30px 10px; }
+  .kv { display:flex; justify-content:space-between; padding:6px 0; font-size:15px; }
+  .kv span:first-child { color:var(--gray); }
+  .big { font-size:20px; font-weight:700; }
+  .err { color:var(--red); font-size:14px; min-height:18px; }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+
+<script>
+/* ---------- Veri ---------- */
+const KEY = 'kiraci-takip-v1';
+let db = load();
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    return d && Array.isArray(d.tenants) ? d : { tenants: [], tufe: '' };
+  } catch (e) { return { tenants: [], tufe: '' }; }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/* ---------- Tarih ve para yardımcıları ---------- */
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const fmtDate = d => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtMonth = (y, m) => new Date(y, m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+const money = n => Number(n || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// "12.500,50" ve "12500.5" ikisini de kabul eder
+function parseMoney(text) {
+  let s = String(text ?? '').trim();
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return isFinite(n) && s !== '' ? n : NaN;
+}
+function round2(n) { return Math.round(n * 100) / 100; }
+function increased(rent, rate) { return round2(rent * (1 + rate / 100)); }
+
+/* ---------- Kira mantığı ---------- */
+function addYears(d, n) {
+  const y = d.getFullYear() + n, m = d.getMonth();
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(d.getDate(), last));
+}
+function dueDate(y, m, dueDay) {
+  const days = new Date(y, m, 0).getDate();
+  return new Date(y, m - 1, Math.min(dueDay, days));
+}
+function rentOn(t, date) {
+  let best = null;
+  for (const c of t.changes) {
+    const e = parseYmd(c.effectiveDate);
+    if (e <= date && (!best || e > parseYmd(best.effectiveDate))) best = c;
+  }
+  return best ? best.newRent : t.initialRent;
+}
+function dueMonths(t) {
+  const s = parseYmd(t.startDate), now = today(), res = [];
+  let y = s.getFullYear(), m = s.getMonth() + 1;
+  for (;;) {
+    const due = dueDate(y, m, t.dueDay);
+    if (due > now) break;
+    if (due >= s) res.push({ y, m });
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return res;
+}
+function paidFor(t, y, m) {
+  return t.payments.filter(p => p.year === y && p.month === m).reduce((a, p) => a + p.amount, 0);
+}
+function statusFor(t, y, m) {
+  const due = dueDate(y, m, t.dueDay);
+  const expected = rentOn(t, due), paid = paidFor(t, y, m);
+  if (paid > 0 && paid >= expected) return 'paid';
+  if (paid > 0) return 'partial';
+  return due > today() ? 'upcoming' : 'unpaid';
+}
+// Vadesi gelmiş ama zammı uygulanmamış ilk yıl dönümü
+function pendingIncrease(t) {
+  const s = parseYmd(t.startDate), now = today();
+  for (let n = 1; n < 200; n++) {
+    const d = addYears(s, n);
+    if (d > now) break;
+    if (!t.changes.some(c => c.effectiveDate === ymd(d))) return d;
+  }
+  return null;
+}
+function nextIncrease(t) {
+  const s = parseYmd(t.startDate), now = today();
+  let n = 1;
+  while (addYears(s, n) <= now && n < 200) n++;
+  return addYears(s, n);
+}
+function badge(status) {
+  const map = { paid: ['Ödendi', 'b-paid'], partial: ['Kısmi', 'b-partial'], unpaid: ['Ödenmedi', 'b-unpaid'], upcoming: ['Bekliyor', 'b-upcoming'] };
+  const [text, cls] = map[status];
+  return `<span class="badge ${cls}">${text}</span>`;
+}
+function currentRent(t) { return rentOn(t, today()); }
+
+/* ---------- Hatırlatmalar ---------- */
+function reminderLines() {
+  const now = today(), lines = [];
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  for (const t of db.tenants) {
+    const dueToday = Math.min(t.dueDay, lastDay) === now.getDate();
+    if (dueToday && statusFor(t, now.getFullYear(), now.getMonth() + 1) !== 'paid')
+      lines.push(`${t.name}: bugün kira ödemesi günü`);
+    if (pendingIncrease(t)) lines.push(`${t.name}: kira zam zamanı geldi`);
+  }
+  return lines;
+}
+// Uygulama açıldığında bir kez bildirim gönderir (gün içinde tekrar etmez)
+function notifyOnOpen() {
+  const lines = reminderLines();
+  const k = ymd(today());
+  if (!lines.length || localStorage.getItem('lastNotify') === k) return;
+  localStorage.setItem('lastNotify', k);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('Kiracı Takip', { body: lines.join('\n') }); } catch (e) {}
+  }
+}
+
+/* ---------- Görünüm ---------- */
+const $ = id => document.getElementById(id);
+function go(hash) { location.hash = hash; }
+function render() {
+  const h = location.hash || '#/';
+  const top = $('top'), app = $('app');
+  let m;
+  if ((m = h.match(/^#\/t\/([^/]+)\/duzenle$/))) {
+    top.innerHTML = `<a href="#/t/${m[1]}">‹ Geri</a><h1>Kiracıyı düzenle</h1>`;
+    app.innerHTML = formView(db.tenants.find(x => x.id === m[1]));
+  } else if ((m = h.match(/^#\/t\/([^/]+)$/))) {
+    const t = db.tenants.find(x => x.id === m[1]);
+    if (!t) return go('#/');
+    top.innerHTML = `<a href="#/">‹ Liste</a><h1>${esc(t.name)}</h1><a href="#/t/${t.id}/duzenle">Düzenle</a>`;
+    app.innerHTML = detailView(t);
+  } else if (h === '#/yeni') {
+    top.innerHTML = `<a href="#/">‹ Geri</a><h1>Yeni kiracı</h1>`;
+    app.innerHTML = formView(null);
+  } else if (h === '#/ayarlar') {
+    top.innerHTML = `<a href="#/">‹ Geri</a><h1>Ayarlar</h1>`;
+    app.innerHTML = settingsView();
+  } else {
+    top.innerHTML = `<h1>Kiracılar</h1><a href="#/ayarlar">Ayarlar</a><a href="#/yeni">+ Yeni</a>`;
+    app.innerHTML = listView();
+  }
+}
+function listView() {
+  const lines = reminderLines();
+  let html = '';
+  if (lines.length) {
+    html += `<div class="card alert"><h2>Bugün dikkat</h2>${lines.map(l => `<div class="row"><span>${esc(l)}</span></div>`).join('')}</div>`;
+  }
+  if (!db.tenants.length) {
+    return html + `<div class="empty">Henüz kiracı yok.<br><br><a class="btn" href="#/yeni">İlk kiracıyı ekle</a></div>`;
+  }
+  const sorted = [...db.tenants].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  for (const t of sorted) {
+    const months = dueMonths(t);
+    const last = months[months.length - 1];
+    const st = last ? badge(statusFor(t, last.y, last.m)) : '';
+    html += `<a class="card tenant" href="#/t/${t.id}">
+      <div class="row" style="padding:0;border:0"><strong>${esc(t.name)}</strong>${st}</div>
+      <div class="muted">${money(currentRent(t))} · her ayın ${t.dueDay}. günü</div>
+      ${pendingIncrease(t) ? '<div class="muted" style="color:#ea580c;margin-top:4px">▲ Zam zamanı geldi</div>' : ''}
+    </a>`;
+  }
+  return html;
+}
+function detailView(t) {
+  const pend = pendingIncrease(t), next = nextIncrease(t);
+  const oldRent = pend ? rentOn(t, pend) : 0;
+  let html = `<div class="card">
+    <div class="kv"><span>Güncel kira</span><span class="big">${money(currentRent(t))}</span></div>
+    <div class="kv"><span>Ödeme günü</span><span>Her ayın ${t.dueDay}. günü</span></div>
+    <div class="kv"><span>Kira başlangıcı</span><span>${fmtDate(parseYmd(t.startDate))}</span></div>
+    <div class="kv"><span>Sonraki zam</span><span>${fmtDate(next)}</span></div>
+    ${t.phone ? `<div class="kv"><span>Telefon</span><a href="tel:${esc(t.phone.replace(/[^0-9+]/g, ''))}">${esc(t.phone)}</a></div>` : ''}
+    ${t.address ? `<div class="kv"><span>Adres</span><span>${esc(t.address)}</span></div>` : ''}
+    ${t.notes ? `<p class="muted">${esc(t.notes)}</p>` : ''}
+  </div>`;
+
+  if (pend) {
+    html += `<div class="card alert">
+      <h2>Kira zam zamanı: ${fmtDate(pend)}</h2>
+      <div class="big">${money(oldRent)} → <span id="newRent">${money(increased(oldRent, parseMoney(db.tufe) || 0))}</span></div>
+      <label>TÜFE oranı (%)</label>
+      <input id="rate" inputmode="decimal" value="${esc(db.tufe)}" oninput="previewIncrease(${oldRent})">
+      <div class="actions"><button class="btn" onclick="applyIncrease('${t.id}','${ymd(pend)}')">Zammı uygula</button></div>
+      <p class="muted">Yeni kira = eski kira × (1 + oran). Oranı Ayarlar'dan varsayılan olarak değiştirebilirsiniz.</p>
+    </div>`;
+  }
+
+  html += `<div class="card"><h2>Ödeme takvimi</h2>`;
+  const months = dueMonths(t).slice().reverse();
+  if (!months.length) html += `<div class="muted">Henüz vadesi gelmiş ay yok.</div>`;
+  for (const { y, m } of months) {
+    const due = dueDate(y, m, t.dueDay);
+    html += `<div class="row"><button class="pay" onclick="openPayment('${t.id}',${y},${m})">
+      <strong>${fmtMonth(y, m)}</strong><div class="muted">Beklenen ${money(rentOn(t, due))} · Alınan ${money(paidFor(t, y, m))}</div>
+    </button>${badge(statusFor(t, y, m))}</div>`;
+  }
+  html += `</div>`;
+
+  html += `<div class="card"><h2>Zam geçmişi</h2>`;
+  const changes = [...t.changes].sort((a, b) => (a.effectiveDate < b.effectiveDate ? 1 : -1));
+  if (!changes.length) html += `<div class="muted">Henüz zam uygulanmadı.</div>`;
+  for (const c of changes) {
+    html += `<div class="row"><span>${fmtDate(parseYmd(c.effectiveDate))}<div class="muted">%${c.rate} → ${money(c.newRent)}</div></span></div>`;
+  }
+  html += `</div>`;
+  html += `<div class="card"><button class="btn danger" onclick="deleteTenant('${t.id}')">Kiracıyı sil</button></div>`;
+  return html;
+}
+function formView(t) {
+  const v = t || { name: '', phone: '', address: '', startDate: ymd(today()), initialRent: '', dueDay: 1, notes: '' };
+  const opts = Array.from({ length: 28 }, (_, i) => i + 1)
+    .map(d => `<option value="${d}" ${d === Number(v.dueDay) ? 'selected' : ''}>${d}</option>`).join('');
+  return `<div class="card">
+    <label>Ad soyad</label><input id="f-name" value="${esc(v.name)}">
+    <label>Telefon</label><input id="f-phone" type="tel" value="${esc(v.phone)}">
+    <label>Adres / daire</label><input id="f-address" value="${esc(v.address)}">
+    <label>Kira başlangıcı</label><input id="f-start" type="date" value="${v.startDate}">
+    <label>Aylık kira (TL)</label><input id="f-rent" inputmode="decimal" value="${t ? esc(t.initialRent) : ''}">
+    <label>Ödeme günü</label><select id="f-due">${opts}</select>
+    <label>Notlar</label><textarea id="f-notes" rows="2">${esc(v.notes)}</textarea>
+    <p class="muted">Yıllık zam kira başlangıç gününde gelir. Düzenlerken eski zam ve ödeme kayıtları korunur.</p>
+    <div class="err" id="f-err"></div>
+    <div class="actions"><button class="btn" onclick="saveTenant('${t ? t.id : ''}')">Kaydet</button>
+    <a class="btn secondary" href="${t ? '#/t/' + t.id : '#/'}">İptal</a></div>
+  </div>`;
+}
+function settingsView() {
+  return `<div class="card"><h2>Zam oranı</h2>
+    <label>Son 12 ay TÜFE (%)</label>
+    <input id="s-tufe" inputmode="decimal" value="${esc(db.tufe)}">
+    <div class="actions"><button class="btn" onclick="saveSettings()">Kaydet</button></div>
+    <p class="muted">Zam ekranında varsayılan olarak gelir, her kiracı için değiştirilebilir.</p>
+  </div>
+  <div class="card"><h2>Bildirimler</h2>
+    <p class="muted">Ödeme günü ve zam hatırlatmaları için bildirim izni verin. iPhone'da bu uygulama ana ekrandan açıldığında çalışır. Uygulama kapalıyken bildirim gelmez; açtığınızda bugünkü hatırlatmalar listede görünür.</p>
+    <div class="actions"><button class="btn" onclick="askPermission()">Bildirim izni ver</button></div>
+    <p class="muted" id="perm"></p>
+  </div>
+  <div class="card"><h2>Yedek (PC'ye aktarım)</h2>
+    <div class="actions"><button class="btn" onclick="exportData()">Yedek dosyası indir</button></div>
+    <label>Yedekten geri yükle (mevcut kayıtların yerine geçer)</label>
+    <input type="file" accept="application/json,.json" onchange="importData(this)">
+    <p class="muted" id="io"></p>
+  </div>`;
+}
+
+/* ---------- İşlemler ---------- */
+function saveSettings() { db.tufe = $('s-tufe').value.trim(); save(); alert('Kaydedildi'); }
+function previewIncrease(oldRent) {
+  const r = parseMoney($('rate').value) || 0;
+  $('newRent').textContent = money(increased(oldRent, r));
+}
+function applyIncrease(id, dateStr) {
+  const t = db.tenants.find(x => x.id === id);
+  const rate = parseMoney($('rate').value);
+  if (!t || !(rate > 0)) return alert('Geçerli bir TÜFE oranı girin.');
+  const old = rentOn(t, parseYmd(dateStr));
+  t.changes.push({ effectiveDate: dateStr, newRent: increased(old, rate), rate });
+  db.tufe = $('rate').value.trim();
+  save(); render();
+}
+function saveTenant(id) {
+  const name = $('f-name').value.trim();
+  const rent = parseMoney($('f-rent').value);
+  const err = $('f-err');
+  if (!name) return err.textContent = 'Ad soyad girin.';
+  if (!(rent > 0)) return err.textContent = 'Geçerli bir aylık kira girin.';
+  const data = {
+    name, phone: $('f-phone').value.trim(), address: $('f-address').value.trim(),
+    startDate: $('f-start').value, initialRent: rent,
+    dueDay: Number($('f-due').value), notes: $('f-notes').value.trim(),
+  };
+  if (!data.startDate) return err.textContent = 'Kira başlangıcını seçin.';
+  if (id) {
+    const t = db.tenants.find(x => x.id === id);
+    Object.assign(t, data);
+    go('#/t/' + id);
+  } else {
+    const nid = uid();
+    db.tenants.push({ id: nid, ...data, changes: [], payments: [] });
+    go('#/t/' + nid);
+  }
+  save(); render();
+}
+function deleteTenant(id) {
+  const t = db.tenants.find(x => x.id === id);
+  if (!confirm(`${t.name} ve tüm kayıtları silinsin mi? Bu işlem geri alınamaz.`)) return;
+  db.tenants = db.tenants.filter(x => x.id !== id);
+  save(); go('#/');
+}
+
+function openPayment(id, y, m) {
+  const t = db.tenants.find(x => x.id === id);
+  const due = dueDate(y, m, t.dueDay);
+  const expected = rentOn(t, due);
+  const list = t.payments.map((p, i) => ({ ...p, i })).filter(p => p.year === y && p.month === m);
+  const dlg = $('dlg');
+  dlg.innerHTML = `<form method="dialog" onsubmit="return false">
+    <h2 style="margin:0 0 6px">${fmtMonth(y, m)}</h2>
+    <div class="muted">Beklenen ${money(expected)} · Alınan ${money(paidFor(t, y, m))}</div>
+    <label>Alınan tutar (TL)</label>
+    <input id="p-amount" inputmode="decimal" value="${expected}">
+    <div class="actions"><button class="btn small secondary" type="button" onclick="$('p-amount').value='${expected}'">Tam kira</button></div>
+    <label>Ödeme tarihi</label>
+    <input id="p-date" type="date" value="${ymd(today())}">
+    ${list.length ? `<div style="margin-top:12px"><div class="muted">Kayıtlı ödemeler</div>${list.map(p =>
+      `<div class="row"><span>${p.paidDate ? fmtDate(parseYmd(p.paidDate)) : ''} · ${money(p.amount)}</span><button class="btn small danger" type="button" onclick="deletePayment('${id}',${p.i})">Sil</button></div>`).join('')}</div>` : ''}
+    <div class="actions" style="justify-content:flex-end;margin-top:16px">
+      <button class="btn secondary" type="button" onclick="$('dlg').close()">Kapat</button>
+      <button class="btn" type="button" onclick="savePayment('${id}',${y},${m})">Kaydet</button>
+    </div>
+  </form>`;
+  dlg.showModal();
+}
+function savePayment(id, y, m) {
+  const amount = parseMoney($('p-amount').value);
+  if (!(amount > 0)) return alert('Geçerli bir tutar girin.');
+  const t = db.tenants.find(x => x.id === id);
+  t.payments.push({ year: y, month: m, amount, paidDate: $('p-date').value });
+  save(); $('dlg').close(); render();
+}
+function deletePayment(id, index) {
+  const t = db.tenants.find(x => x.id === id);
+  t.payments.splice(index, 1);
+  save(); $('dlg').close(); render();
+}
+
+function askPermission() {
+  if (!('Notification' in window)) { $('perm').textContent = 'Bu tarayıcı bildirimleri desteklemiyor. Ana ekrandan açtığınızdan emin olun.'; return; }
+  Notification.requestPermission().then(p => { $('perm').textContent = 'Bildirim izni: ' + (p === 'granted' ? 'verildi' : p === 'denied' ? 'reddedildi' : 'verilmedi'); });
+}
+function exportData() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `kiraci-yedek-${ymd(today())}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function importData(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const d = JSON.parse(reader.result);
+      if (!d || !Array.isArray(d.tenants)) throw new Error('Geçersiz dosya');
+      if (!confirm('Mevcut tüm kayıtlar silinip yedekteki verilerle değiştirilsin mi?')) return;
+      db = d; if (db.tufe === undefined) db.tufe = '';
+      save(); $('io').textContent = 'Yedek geri yüklendi.'; render();
+    } catch (e) { $('io').textContent = 'Geri yükleme başarısız: ' + e.message; }
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- Başlat ---------- */
+window.addEventListener('hashchange', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { notifyOnOpen(); render(); } });
+render();
+notifyOnOpen();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
