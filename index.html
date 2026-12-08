@@ -359,9 +359,40 @@ function saveTenant(id) {
   } else {
     const nid = uid();
     db.tenants.push({ id: nid, ...data, changes: [], payments: [] });
+    save();
     go('#/t/' + nid);
+    render();
+    askPastPayments(db.tenants.find(x => x.id === nid));
+    return;
   }
   save(); render();
+}
+
+// Yeni kiracıda geçmiş vadelerin ödenip ödenmediğini sorar
+function askPastPayments(t) {
+  const months = dueMonths(t);
+  if (!months.length) return;
+  const first = months[0], last = months[months.length - 1];
+  const dlg = $('dlg');
+  dlg.innerHTML = `<div>
+    <h2 style="margin:0 0 8px">Geçmiş kiralar</h2>
+    <p>${fmtMonth(first.y, first.m)} – ${fmtMonth(last.y, last.m)} arasındaki ${months.length} ayın kirası ödendi mi?</p>
+    <div class="actions" style="flex-direction:column">
+      <button class="btn" onclick="markPastPaid('${t.id}')">Evet, hepsi ödendi</button>
+      <button class="btn secondary" onclick="$('dlg').close()">Hayır / tek tek işaretleyeceğim</button>
+    </div>
+  </div>`;
+  dlg.showModal();
+}
+function markPastPaid(id) {
+  const t = db.tenants.find(x => x.id === id);
+  for (const { y, m } of dueMonths(t)) {
+    const due = dueDate(y, m, t.dueDay);
+    t.payments.push({ year: y, month: m, amount: rentOn(t, due), paidDate: ymd(due) });
+  }
+  save();
+  $('dlg').close();
+  render();
 }
 function deleteTenant(id) {
   const t = db.tenants.find(x => x.id === id);
