@@ -231,6 +231,21 @@ function notifyOnOpen() {
   }
 }
 
+/* ---------- Yedek durumu ---------- */
+function daysSince(ymdStr) { return Math.round((today() - parseYmd(ymdStr)) / 86400000); }
+function backupStatusText() {
+  if (!db.lastBackup) return 'Henüz yedek alınmadı.';
+  const d = daysSince(db.lastBackup);
+  return `Son yedek: ${fmtDate(parseYmd(db.lastBackup))}${d > 0 ? ` (${d} gün önce)` : ' (bugün)'}`;
+}
+function backupWarning() {
+  if (!db.tenants.length) return '';
+  if (db.lastBackup && daysSince(db.lastBackup) <= 30) return '';
+  const text = db.lastBackup ? `Son yedek ${daysSince(db.lastBackup)} gün önce.` : 'Henüz yedek alınmadı.';
+  return `<div class="card alert"><h2>Yedek alın</h2><div class="muted">${text} Telefon değişirse ya da uygulama silinirse veriler kaybolur.</div>
+    <div class="actions"><a class="btn small" href="#/ayarlar">Ayarlar → Yedek al</a></div></div>`;
+}
+
 /* ---------- Görünüm ---------- */
 const $ = id => document.getElementById(id);
 function go(hash) { location.hash = hash; }
@@ -297,6 +312,7 @@ function listView() {
   if (!db.tenants.length) {
     return html + `<div class="empty">Henüz kiracı yok.<br><br><a class="btn" href="#/yeni">İlk kiracıyı ekle</a></div>`;
   }
+  html += backupWarning();
   html += summaryCard();
   const sorted = [...db.tenants].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   for (const t of sorted) {
@@ -418,8 +434,10 @@ function settingsView() {
     <div class="actions"><button class="btn" onclick="askPermission()">Bildirim izni ver</button></div>
     <p class="muted" id="perm"></p>
   </div>
-  <div class="card"><h2>Yedek (PC'ye aktarım)</h2>
-    <div class="actions"><button class="btn" onclick="exportData()">Yedek dosyası indir</button></div>
+  <div class="card"><h2>Yedek al</h2>
+    <p class="muted">${backupStatusText()}</p>
+    <div class="actions"><button class="btn" onclick="exportData()">Yedek al</button></div>
+    <p class="muted">Yedek al'a basınca iPhone'da "Dosyalara Kaydet" ekranı açılır. "Bu iPhone'da" ya da "iCloud Drive" seçip kaydedin. Yedeği PC'ye aktarmak için iCloud Drive'a kaydedin ya da AirDrop ile gönderin. Uygulamayı yeniden kurmanız gerekirse aynı dosyayı aşağıdan geri yükleyin.</p>
     <label>Yedekten geri yükle (mevcut kayıtların yerine geçer)</label>
     <input type="file" accept="application/json,.json" onchange="importData(this)">
     <p class="muted" id="io"></p>
@@ -557,12 +575,20 @@ function askPermission() {
   if (!('Notification' in window)) { $('perm').textContent = 'Bu tarayıcı bildirimleri desteklemiyor. Ana ekrandan açtığınızdan emin olun.'; return; }
   Notification.requestPermission().then(p => { $('perm').textContent = 'Bildirim izni: ' + (p === 'granted' ? 'verildi' : p === 'denied' ? 'reddedildi' : 'verilmedi'); });
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+async function exportData() {
+  const file = new File([JSON.stringify(db, null, 2)], `kiraci-yedek-${ymd(today())}.json`, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Kiracı Takip yedeği' });
+      db.lastBackup = ymd(today()); save(); render();
+    } catch (e) { /* kullanıcı iptal etti */ }
+    return;
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `kiraci-yedek-${ymd(today())}.json`;
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
   document.body.appendChild(a); a.click(); a.remove();
+  db.lastBackup = ymd(today()); save(); render();
 }
 function importData(input) {
   const file = input.files[0];
