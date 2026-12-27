@@ -287,15 +287,51 @@ async function openContract(id) {
     window.open(URL.createObjectURL(blob), '_blank');
   } catch (e) { alert('Dosya açılamadı.'); }
 }
+// Geçmiş yıl dönümleri: başlangıçtan bugüne kadar geçen her 1 yıllık tarih
+function annList(startStr) {
+  if (!startStr) return [];
+  const s = parseYmd(startStr), now = today(), out = [];
+  for (let n = 1; n < 200; n++) {
+    const d = addYears(s, n);
+    if (d > now) break;
+    out.push(d);
+  }
+  return out;
+}
+function annRowsHtml(t, startStr) {
+  const anns = annList(startStr);
+  if (!anns.length) return '<p class="muted">Başlangıç tarihinden bu yana bir yıl dönümü geçmemiş. Zam girişi gerekmiyor.</p>';
+  return anns.map((d, i) => {
+    const ex = (t.changes || []).find(c => c.effectiveDate === ymd(d));
+    return `<label>${fmtDate(d)} itibarıyla yeni kira (TL)</label>
+      <input id="an-${i}" inputmode="decimal" oninput="fmtMoney(this);updNow()" value="${ex ? toInputValue(ex.newRent) : ''}" placeholder="Zam yoksa boş bırakın">`;
+  }).join('');
+}
+// Girilen değerlere göre bugünkü kirayı gösterir
+function updNow() {
+  const el = $('c-now'); if (!el) return;
+  let cur = parseMoney($('c-rent').value) || 0;
+  const n = annList($('c-start').value).length;
+  for (let i = 0; i < n; i++) {
+    const f = $('an-' + i);
+    const v = f ? parseMoney(f.value) : 0;
+    if (v > 0) cur = v;
+  }
+  el.textContent = cur > 0 ? 'Bugünkü kira: ' + money(cur) : '';
+}
 function openContractDialog(id) {
   const t = db.tenants.find(x => x.id === id);
   const c = t.contract || {};
+  const startVal = c.startDate || t.startDate || '';
   const dlg = $('dlg');
   dlg.innerHTML = `<form method="dialog" onsubmit="return false">
     <h2 style="margin:0 0 8px">Kira sözleşmesi</h2>
-    <p class="muted">Kira başlangıç tarihi sözleşmeden alınır.</p>
     <label>Kira başlangıç tarihi</label>
-    <input id="c-start" type="date" value="${c.startDate || ''}">
+    <input id="c-start" type="date" value="${startVal}" onchange="$('c-ann').innerHTML=annRowsHtml(db.tenants.find(x=>x.id==='${id}'),this.value);updNow()">
+    <label>Sözleşmedeki ilk kira (TL)</label>
+    <input id="c-rent" inputmode="decimal" oninput="fmtMoney(this);updNow()" value="${toInputValue(t.initialRent)}">
+    <div id="c-ann">${annRowsHtml(t, startVal)}</div>
+    <div class="muted" id="c-now" style="margin-top:6px"></div>
     <label>Sözleşme dosyası (fotoğraf veya PDF)</label>
     <input id="c-file" type="file" accept="image/*,application/pdf">
     <p class="muted">${c.fileName ? 'Mevcut dosya: ' + esc(c.fileName) : 'Henüz dosya eklenmedi.'}</p>
@@ -306,25 +342,47 @@ function openContractDialog(id) {
     </div>
   </form>`;
   dlg.showModal();
+  updNow();
 }
 async function saveContract(id) {
   const t = db.tenants.find(x => x.id === id);
   const prev = t.contract || {};
   const startDate = $('c-start').value;
+  const initial = parseMoney($('c-rent').value);
   const file = $('c-file').files[0];
   const err = $('c-err');
   if (!startDate) return err.textContent = 'Kira başlangıç tarihini girin.';
+  if (!(initial > 0)) return err.textContent = 'Sözleşmedeki ilk kirayı girin.';
   if (!file && !prev.fileName) return err.textContent = 'Sözleşme dosyasını ekleyin.';
+  const startChanged = t.startDate !== startDate;
+  if (startChanged && t.payments.length > 0 &&
+      !confirm('Kira başlangıç tarihi değişti. Mevcut ödeme kayıtlarınız korunur, sadece vade takvimi değişir. Devam edilsin mi?')) return;
+
+  // Yıl dönümü zamları: boş olanlar atlanır, zam olanlar kayda girer
+  const anns = annList(startDate);
+  let prevRent = initial;
+  const newChanges = [];
+  anns.forEach((d, i) => {
+    const v = parseMoney($('an-' + i) ? $('an-' + i).value : '');
+    if (v > 0 && v !== prevRent) {
+      newChanges.push({ effectiveDate: ymd(d), newRent: v, rate: round2((v / prevRent - 1) * 100) });
+      prevRent = v;
+    }
+  });
+  const annDates = anns.map(d => ymd(d));
+  const kept = (t.changes || []).filter(c => !annDates.includes(c.effectiveDate));
+
   try {
     if (file) await putFile(id, file);
   } catch (e) { return err.textContent = 'Dosya kaydedilemedi: ' + e.message; }
-  const changed = t.startDate !== startDate;
+  t.initialRent = initial;
   t.startDate = startDate;
+  t.changes = kept.concat(newChanges);
   t.contract = { startDate, fileName: file ? file.name : prev.fileName, fileType: file ? file.type : prev.fileType, savedAt: ymd(today()) };
   save();
   $('dlg').close();
   render();
-  if (changed && t.payments.length === 0) askPastPayments(t);
+  if (t.payments.length === 0) askPastPayments(t);
 }
 function contractWarning() {
   const missing = db.tenants.filter(t => !hasContract(t));
