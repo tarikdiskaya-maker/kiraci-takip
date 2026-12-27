@@ -429,6 +429,16 @@ function settingsView() {
   <div class="card"><h2>Ekran</h2>
     <label class="check"><input type="checkbox" ${db.big ? 'checked' : ''} onchange="setLargeUI(this.checked)"> Büyük yazı ve butonlar</label>
   </div>
+  <div class="card"><h2>Google Sheets (PC'de takip)</h2>
+    <label>Apps Script adresi</label>
+    <input id="s-sheet-url" value="${esc((db.sheet && db.sheet.url) || '')}">
+    <label>Gizli kod</label>
+    <input id="s-sheet-token" value="${esc((db.sheet && db.sheet.token) || '')}">
+    <div class="actions"><button class="btn" onclick="saveSheetCfg()">Kaydet</button>
+      <button class="btn secondary" onclick="sendToSheet(false)">Şimdi gönder</button></div>
+    <p class="muted" id="sheetmsg">${db.sheet && db.sheet.last ? 'Son gönderim: ' + db.sheet.last : 'Henüz gönderilmedi.'}</p>
+    <p class="muted">Uygulama her gün ilk açılışta verileri Google Sheet'e gönderir. Kurulum: sheets/KURULUM.md</p>
+  </div>
   <div class="card"><h2>Bildirimler</h2>
     <p class="muted">Ödeme günü ve zam hatırlatmaları için bildirim izni verin. iPhone'da bu uygulama ana ekrandan açıldığında çalışır. Uygulama kapalıyken bildirim gelmez; açtığınızda bugünkü hatırlatmalar listede görünür.</p>
     <div class="actions"><button class="btn" onclick="askPermission()">Bildirim izni ver</button></div>
@@ -606,6 +616,63 @@ function importData(input) {
   reader.readAsText(file);
 }
 
+/* ---------- Google Sheets gönderimi ---------- */
+const STATUS_TR = { paid: 'Ödendi', partial: 'Kısmi', unpaid: 'Ödenmedi', upcoming: 'Bekliyor' };
+// Tüm kiracı, ödeme ve zam verisini tablo satırlarına çevirir
+function buildSheetData() {
+  const tenants = [], payments = [], increases = [];
+  const now = today(), cy = now.getFullYear(), cm = now.getMonth() + 1;
+  let expTotal = 0, paidTotal = 0;
+  for (const t of db.tenants) {
+    tenants.push([t.name, t.phone || '', t.address || '', t.startDate, currentRent(t), t.dueDay,
+      t.deposit ? depositText(t.deposit) : '', t.notes || '']);
+    for (const c of t.changes) increases.push([t.name, c.effectiveDate, c.rate, c.newRent]);
+    for (const { y, m } of dueMonths(t)) {
+      const due = dueDate(y, m, t.dueDay);
+      const exp = rentOn(t, due), paid = paidFor(t, y, m);
+      const lastPay = t.payments.filter(p => p.year === y && p.month === m).map(p => p.paidDate).sort().pop() || '';
+      payments.push([t.name, fmtMonth(y, m), exp, paid, STATUS_TR[statusFor(t, y, m)], lastPay]);
+    }
+    const due = dueDate(cy, cm, t.dueDay);
+    if (due >= parseYmd(t.startDate)) {
+      const exp = rentOn(t, due);
+      expTotal += exp;
+      paidTotal += Math.min(paidFor(t, cy, cm), exp);
+    }
+  }
+  return {
+    tenants, payments, increases,
+    daily: [ymd(now), db.tenants.length, expTotal, paidTotal, expTotal - paidTotal],
+  };
+}
+function setSheetMsg(text) { const el = $('sheetmsg'); if (el) el.textContent = text; }
+function saveSheetCfg() {
+  db.sheet = { ...(db.sheet || {}), url: $('s-sheet-url').value.trim(), token: $('s-sheet-token').value.trim() };
+  save();
+  setSheetMsg('Kaydedildi.');
+}
+function sendToSheet(auto) {
+  const cfg = db.sheet || {};
+  if (!cfg.url || !cfg.token) {
+    if (!auto) setSheetMsg('Önce adres ve gizli kodu girin.');
+    return;
+  }
+  const payload = { token: cfg.token, ...buildSheetData() };
+  // Apps Script yanıtı tarayıcıya okunabilir dönmez; ağ hatası yoksa gönderildi sayılır.
+  fetch(cfg.url, {
+    method: 'POST', mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify(payload),
+  }).then(() => {
+    db.sheet.last = ymd(today()); save();
+    setSheetMsg('Gönderildi: ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
+  }).catch(() => setSheetMsg('Gönderilemedi. İnternet bağlantınızı kontrol edin.'));
+}
+// Günde bir kez, uygulama açılınca otomatik gönderir
+function autoSheetSync() {
+  if (db.sheet && db.sheet.url && db.sheet.token && db.sheet.last !== ymd(today())) sendToSheet(true);
+}
+
 /* ---------- Sağa kaydırarak silme ---------- */
 const SWIPE_W = 90;
 let swipe = null, suppressClick = false;
@@ -653,10 +720,11 @@ document.addEventListener('click', e => {
 
 /* ---------- Başlat ---------- */
 window.addEventListener('hashchange', render);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { notifyOnOpen(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { notifyOnOpen(); autoSheetSync(); render(); } });
 applyLargeUI();
 render();
 notifyOnOpen();
+autoSheetSync();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
