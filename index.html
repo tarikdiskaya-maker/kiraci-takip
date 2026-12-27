@@ -182,7 +182,9 @@ function pendingIncrease(t) {
   for (let n = 1; n < 200; n++) {
     const d = addYears(s, n);
     if (d > now) break;
-    if (!t.changes.some(c => c.effectiveDate === ymd(d))) return d;
+    if (t.changes.some(c => c.effectiveDate === ymd(d))) continue;
+    if ((t.noIncrease || []).includes(ymd(d))) continue;
+    return d;
   }
   return null;
 }
@@ -361,16 +363,19 @@ async function saveContract(id) {
   // Yıl dönümü zamları: boş olanlar atlanır, zam olanlar kayda girer
   const anns = annList(startDate);
   let prevRent = initial;
-  const newChanges = [];
+  const newChanges = [], zeroed = [];
   anns.forEach((d, i) => {
     const v = parseMoney($('an-' + i) ? $('an-' + i).value : '');
     if (v > 0 && v !== prevRent) {
       newChanges.push({ effectiveDate: ymd(d), newRent: v, rate: round2((v / prevRent - 1) * 100) });
       prevRent = v;
+    } else {
+      zeroed.push(ymd(d)); // boş bırakıldı: bu yıl için zam yok, uyarı çıkmaz
     }
   });
   const annDates = anns.map(d => ymd(d));
   const kept = (t.changes || []).filter(c => !annDates.includes(c.effectiveDate));
+  const noInc = zeroed.concat((t.noIncrease || []).filter(x => !annDates.includes(x)));
 
   try {
     if (file) await putFile(id, file);
@@ -378,6 +383,7 @@ async function saveContract(id) {
   t.initialRent = initial;
   t.startDate = startDate;
   t.changes = kept.concat(newChanges);
+  t.noIncrease = noInc;
   t.contract = { startDate, fileName: file ? file.name : prev.fileName, fileType: file ? file.type : prev.fileType, savedAt: ymd(today()) };
   save();
   $('dlg').close();
